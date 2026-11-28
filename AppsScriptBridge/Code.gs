@@ -65,6 +65,29 @@ function checkPlacementCopilotBridge() {
   );
 }
 
+
+/**
+ * Public, read-only health check. Open the deployed /exec URL in a browser.
+ * This does not expose the spreadsheet ID, folder ID, or shared secret.
+ */
+function doGet(e) {
+  const props = PropertiesService.getScriptProperties();
+  const spreadsheetConfigured = Boolean(props.getProperty('SPREADSHEET_ID'));
+  const secretConfigured = Boolean(props.getProperty('SYNC_SECRET'));
+  const folderConfigured = Boolean(props.getProperty('SCREENSHOT_FOLDER_ID'));
+  return output_({
+    success: true,
+    service: 'Rohith Placement Copilot Google Sheets Bridge',
+    status: 'online',
+    configured: spreadsheetConfigured && secretConfigured && folderConfigured,
+    spreadsheetConfigured: spreadsheetConfigured,
+    secretConfigured: secretConfigured,
+    screenshotFolderConfigured: folderConfigured,
+    timestamp: new Date().toISOString(),
+    note: 'Read-only health check. POST writes require the shared secret.'
+  });
+}
+
 /** Public Web App endpoint. Calls are authenticated with a server-side shared secret. */
 function doPost(e) {
   try {
