@@ -1,0 +1,23 @@
+QUICK DEPLOY STEPS — REACT + VERCEL + GOOGLE SHEETS
+====================================================
+
+1. Revoke the Groq key previously posted in ChatGPT. Create a replacement.
+2. Upload the placement workbook to Google Drive and open it as a Google Sheet.
+3. From the Google Sheet, open Extensions > Apps Script.
+4. Replace the editor contents with AppsScriptBridge/Code.gs. Save.
+5. Run configurePlacementCopilotBridge once; authorize Sheets/Drive and enter a random sync secret (32+ characters).
+6. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Copy the /exec URL.
+7. Deploy this React project to Vercel (import the repo or use Vercel CLI). Build: npm run build; output: dist.
+8. Set Vercel environment variables:
+   APP_PASSWORD
+   APP_SESSION_SECRET (openssl rand -hex 32)
+   GROQ_API_KEY (fresh key)
+   APPS_SCRIPT_WEBAPP_URL (the deployed /exec URL)
+   APPS_SCRIPT_SYNC_SECRET (exact secret entered at step 5)
+   Optional: GROQ_TEXT_MODEL=openai/gpt-oss-20b
+   Optional: GROQ_VISION_MODEL=qwen/qwen3.8-27b
+9. Redeploy. Open your Vercel URL and sign in with APP_PASSWORD.
+
+No Apps Script HTML files are used. The Code.gs bridge appends the reviewed record to Applications and saves screenshot copies into your Google Drive folder.
+
+Never use VITE_GROQ_API_KEY or VITE_APPS_SCRIPT_SYNC_SECRET. VITE_ variables are exposed to frontend code.
