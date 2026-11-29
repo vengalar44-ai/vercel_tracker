@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { json, getBody, createSession, verifySession, readCookie, setSessionCookie, clearSessionCookie, COOKIE_NAME } from '../server/lib.js';
+import { json, getBody, createSession, verifySession, readCookie, setSessionCookie, clearSessionCookie, clearGoogleTokenCookie, COOKIE_NAME } from '../server/lib.js';
 
 const attempts = new Map();
 
@@ -31,6 +31,7 @@ export default async function handler(req, res) {
   }
   if (req.method === 'DELETE') {
     clearSessionCookie(res);
+    clearGoogleTokenCookie(res);
     return json(res, 200, { success: true });
   }
   if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' });

@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
   if (!requireAuth(req, res)) return;
 
-  const oauthConfigured = isGoogleOAuthConfigured();
+  const oauthConfigured = isGoogleOAuthConfigured(req);
   const oauthClientReady = isGoogleOAuthClientConfigured();
   const bridgeReady = Boolean(process.env.APPS_SCRIPT_WEBAPP_URL && process.env.APPS_SCRIPT_SYNC_SECRET);
 
@@ -23,7 +23,7 @@ export default async function handler(req, res) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);
     try {
-      const status = await checkGoogleConnectivity(controller.signal);
+      const status = await checkGoogleConnectivity(controller.signal, req);
       sheets = status.sheets;
       drive = status.drive;
       googleError = status.error;

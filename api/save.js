@@ -85,7 +85,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' });
   if (!requireAuth(req, res)) return;
 
-  const useGoogleOAuth = isGoogleOAuthConfigured();
+  const useGoogleOAuth = isGoogleOAuthConfigured(req);
   const useAppsScript = Boolean(process.env.APPS_SCRIPT_WEBAPP_URL && process.env.APPS_SCRIPT_SYNC_SECRET);
 
   if (!useGoogleOAuth && !useAppsScript) {
@@ -112,7 +112,7 @@ export default async function handler(req, res) {
     let result;
     try {
       if (useGoogleOAuth) {
-        result = await saveJobViaGoogleApis(record, controller.signal);
+        result = await saveJobViaGoogleApis(record, controller.signal, req);
       } else {
         result = await callAppsScript(
           process.env.APPS_SCRIPT_WEBAPP_URL,

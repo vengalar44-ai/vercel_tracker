@@ -3,6 +3,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 
 export const COOKIE_NAME = 'placement_session';
+export const GOOGLE_COOKIE_NAME = 'placement_google_rt';
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
 
 export function json(res, status, body) {
@@ -44,13 +45,64 @@ export function verifySession(token, secret) {
 
 export function setSessionCookie(res, token) {
   const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
-  const cookie = `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_SECONDS}${secure ? '; Secure' : ''}`;
-  res.setHeader('Set-Cookie', cookie);
+  const cookie = `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}${secure ? '; Secure' : ''}`;
+  appendSetCookie(res, cookie);
 }
 
 export function clearSessionCookie(res) {
   const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
   res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`);
+}
+
+export function appendSetCookie(res, cookieValue) {
+  const prev = res.getHeader('Set-Cookie');
+  if (!prev) {
+    res.setHeader('Set-Cookie', cookieValue);
+  } else if (Array.isArray(prev)) {
+    res.setHeader('Set-Cookie', [...prev, cookieValue]);
+  } else {
+    res.setHeader('Set-Cookie', [prev, cookieValue]);
+  }
+}
+
+export function encryptSecretToken(plaintext, secret) {
+  if (!plaintext || !secret) return '';
+  const key = crypto.createHash('sha256').update(String(secret)).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+export function decryptSecretToken(token, secret) {
+  if (!token || !secret) return '';
+  const parts = String(token).split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const key = crypto.createHash('sha256').update(String(secret)).digest();
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const encrypted = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+export function setGoogleTokenCookie(res, refreshToken, secret) {
+  const encrypted = encryptSecretToken(refreshToken, secret);
+  if (!encrypted) return;
+  const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+  const cookie = `${GOOGLE_COOKIE_NAME}=${encodeURIComponent(encrypted)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}${secure ? '; Secure' : ''}`;
+  appendSetCookie(res, cookie);
+}
+
+export function clearGoogleTokenCookie(res) {
+  const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+  appendSetCookie(res, `${GOOGLE_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`);
 }
 
 export function requireAuth(req, res) {

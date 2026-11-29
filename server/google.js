@@ -1,4 +1,4 @@
-import { cleanString, normalizeUrl } from './lib.js';
+import { cleanString, normalizeUrl, readCookie, decryptSecretToken, GOOGLE_COOKIE_NAME } from './lib.js';
 
 const SHEET_NAME = 'Applications';
 const HEADER_ROW = 4;
@@ -20,12 +20,22 @@ function getSpreadsheetId() {
   return match ? match[1] : raw;
 }
 
-export function isGoogleOAuthConfigured() {
+export function getGoogleRefreshToken(req) {
+  if (req) {
+    const encrypted = readCookie(req, GOOGLE_COOKIE_NAME);
+    const secret = envTrim('APP_SESSION_SECRET');
+    const fromCookie = decryptSecretToken(encrypted, secret);
+    if (fromCookie) return fromCookie;
+  }
+  return envTrim('GOOGLE_REFRESH_TOKEN');
+}
+
+export function isGoogleOAuthConfigured(req) {
   return Boolean(
     envTrim('GOOGLE_CLIENT_ID') &&
     envTrim('GOOGLE_CLIENT_SECRET') &&
-    envTrim('GOOGLE_REFRESH_TOKEN') &&
-    envTrim('GOOGLE_SPREADSHEET_ID')
+    getGoogleRefreshToken(req) &&
+    getSpreadsheetId()
   );
 }
 
@@ -61,11 +71,11 @@ function formatDateForSheet(value, stage) {
   return `${y}-${m}-${d}`;
 }
 
-export async function getGoogleAccessToken(signal) {
+export async function getGoogleAccessToken(signal, req) {
   const params = new URLSearchParams({
     client_id: envTrim('GOOGLE_CLIENT_ID'),
     client_secret: envTrim('GOOGLE_CLIENT_SECRET'),
-    refresh_token: envTrim('GOOGLE_REFRESH_TOKEN'),
+    refresh_token: getGoogleRefreshToken(req),
     grant_type: 'refresh_token'
   });
 
@@ -188,12 +198,12 @@ async function uploadScreenshotToDrive(dataUrl, company, position, accessToken, 
   return fileData.webViewLink || `https://drive.google.com/file/d/${fileData.id}/view`;
 }
 
-export async function checkGoogleConnectivity(signal) {
-  if (!isGoogleOAuthConfigured()) {
+export async function checkGoogleConnectivity(signal, req) {
+  if (!isGoogleOAuthConfigured(req)) {
     return { sheets: false, drive: false, error: 'Google OAuth environment variables are not configured.' };
   }
   try {
-    const accessToken = await getGoogleAccessToken(signal);
+    const accessToken = await getGoogleAccessToken(signal, req);
     const spreadsheetId = getSpreadsheetId();
     await getApplicationsSheetMeta(spreadsheetId, accessToken, signal);
     await ensureSheetHeaders(spreadsheetId, accessToken, signal);
@@ -211,9 +221,9 @@ export async function checkGoogleConnectivity(signal) {
   }
 }
 
-export async function saveJobViaGoogleApis(record, signal) {
+export async function saveJobViaGoogleApis(record, signal, req) {
   const spreadsheetId = getSpreadsheetId();
-  const accessToken = await getGoogleAccessToken(signal);
+  const accessToken = await getGoogleAccessToken(signal, req);
   const { sheetId } = await getApplicationsSheetMeta(spreadsheetId, accessToken, signal);
   await ensureSheetHeaders(spreadsheetId, accessToken, signal);
 

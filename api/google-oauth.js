@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { json, createSession, setSessionCookie } from '../server/lib.js';
+import { json, createSession, setSessionCookie, setGoogleTokenCookie } from '../server/lib.js';
 
 const SCOPES = [
   'openid',
@@ -223,31 +223,10 @@ export default async function handler(req, res) {
   }
 
   setSessionCookie(res, createSession(sessionSecret));
-
-  const hasRefreshToken = Boolean(cleanEnv('GOOGLE_REFRESH_TOKEN'));
-  if (hasRefreshToken) {
-    res.status(302).setHeader('Location', '/');
-    return res.end();
+  if (tokenData.refresh_token) {
+    setGoogleTokenCookie(res, tokenData.refresh_token, sessionSecret);
   }
 
-  if (!tokenData.refresh_token) {
-    return htmlPage(
-      res,
-      200,
-      'Signed in, but no refresh token returned',
-      `<p>You are signed in as <strong>${escapeHtml(authCheck.email || 'Google user')}</strong>, but Google did not return a new <code>refresh_token</code>.</p>
-       <p>To get one, revoke app access at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">Google Account Permissions</a> and sign in again.</p>
-       <p><a class="btn" href="/">Continue to Workspace</a></p>`
-    );
-  }
-
-  return htmlPage(
-    res,
-    200,
-    'Google Account Connected',
-    `<p>Signed in as <strong>${escapeHtml(authCheck.email || 'Google user')}</strong>.</p>
-     <p>Copy this refresh token into Vercel Environment Variables as <strong>GOOGLE_REFRESH_TOKEN</strong>, then redeploy so Google Sheets and Drive saving stays connected:</p>
-     <pre>${escapeHtml(tokenData.refresh_token)}</pre>
-     <p><a class="btn" href="/">Continue to Placement Copilot</a></p>`
-  );
+  res.status(302).setHeader('Location', '/');
+  return res.end();
 }
