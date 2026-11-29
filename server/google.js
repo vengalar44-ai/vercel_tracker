@@ -10,17 +10,21 @@ const EXPECTED_HEADERS = [
   'Stage', 'Next action / date', 'Notes', 'AI-extracted job details', 'Source screenshot'
 ];
 
+function envTrim(name) {
+  return String(process.env[name] || '').trim();
+}
+
 export function isGoogleOAuthConfigured() {
   return Boolean(
-    process.env.GOOGLE_CLIENT_ID &&
-    process.env.GOOGLE_CLIENT_SECRET &&
-    process.env.GOOGLE_REFRESH_TOKEN &&
-    process.env.GOOGLE_SPREADSHEET_ID
+    envTrim('GOOGLE_CLIENT_ID') &&
+    envTrim('GOOGLE_CLIENT_SECRET') &&
+    envTrim('GOOGLE_REFRESH_TOKEN') &&
+    envTrim('GOOGLE_SPREADSHEET_ID')
   );
 }
 
 export function isGoogleOAuthClientConfigured() {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return Boolean(envTrim('GOOGLE_CLIENT_ID') && envTrim('GOOGLE_CLIENT_SECRET'));
 }
 
 function normalizeKey(value) {
@@ -53,9 +57,9 @@ function formatDateForSheet(value, stage) {
 
 export async function getGoogleAccessToken(signal) {
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID || '',
-    client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
-    refresh_token: process.env.GOOGLE_REFRESH_TOKEN || '',
+    client_id: envTrim('GOOGLE_CLIENT_ID'),
+    client_secret: envTrim('GOOGLE_CLIENT_SECRET'),
+    refresh_token: envTrim('GOOGLE_REFRESH_TOKEN'),
     grant_type: 'refresh_token'
   });
 
@@ -184,7 +188,7 @@ export async function checkGoogleConnectivity(signal) {
   }
   try {
     const accessToken = await getGoogleAccessToken(signal);
-    const spreadsheetId = process.env.GOOGLE_SPREADSHEET_ID;
+    const spreadsheetId = envTrim('GOOGLE_SPREADSHEET_ID');
     await getApplicationsSheetMeta(spreadsheetId, accessToken, signal);
     await ensureSheetHeaders(spreadsheetId, accessToken, signal);
 
@@ -202,7 +206,7 @@ export async function checkGoogleConnectivity(signal) {
 }
 
 export async function saveJobViaGoogleApis(record, signal) {
-  const spreadsheetId = process.env.GOOGLE_SPREADSHEET_ID;
+  const spreadsheetId = envTrim('GOOGLE_SPREADSHEET_ID');
   const accessToken = await getGoogleAccessToken(signal);
   const { sheetId } = await getApplicationsSheetMeta(spreadsheetId, accessToken, signal);
   await ensureSheetHeaders(spreadsheetId, accessToken, signal);

@@ -79,6 +79,8 @@ export default function App() {
   const [isDragging, setIsDragging] = useState(false);
   const [lastModel, setLastModel] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showGoogleLogin, setShowGoogleLogin] = useState(false);
+  const [copiedRedirect, setCopiedRedirect] = useState(false);
   const fileRef = useRef(null);
   const requestRef = useRef(null);
   const cancelledRef = useRef(false);
@@ -258,9 +260,89 @@ export default function App() {
             <StatusPill ok={Boolean(health?.sheets)} label="Google Sheets" />
             <StatusPill ok={Boolean(health?.drive)} label="Google Drive" />
           </div>
-          {(!health?.sheets || !health?.groq) && <button className="text-link" onClick={() => setShowAdvanced(v => !v)}>Setup details <ChevronDown size={14} /></button>}
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+            <button className="text-link" onClick={() => setShowGoogleLogin(v => !v)}>
+              {showGoogleLogin ? 'Back to workspace' : (health?.sheets ? 'Google Login' : 'Connect Google')}
+            </button>
+            {(!health?.sheets || !health?.groq) && <button className="text-link" onClick={() => setShowAdvanced(v => !v)}>Setup details <ChevronDown size={14} /></button>}
+          </div>
         </section>
         {showAdvanced && <div className="setup-note"><strong>Vercel configuration required</strong><p>Set <code>GROQ_API_KEY</code>, <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REFRESH_TOKEN</code>, and <code>GOOGLE_SPREADSHEET_ID</code> in Vercel.{health?.googleError ? ` (${health.googleError})` : ''}</p>{health?.oauthClientReady && !health?.sheets && <p><a href="/api/google-oauth?action=start">Connect Google Account to get your refresh token</a></p>}</div>}
+
+        {showGoogleLogin ? (
+          <section className="panel review-panel" style={{ marginTop: 0 }}>
+            <div className="review-head">
+              <div>
+                <div className="step-label"><span>GOOGLE OAUTH</span> ACCOUNT CONNECTION</div>
+                <h2>Sign in with Google</h2>
+                <p>Connect your Google account to save applications to Google Sheets and upload screenshots to Google Drive.</p>
+              </div>
+              <button className="quiet-button" onClick={() => setShowGoogleLogin(false)}>Back to workspace</button>
+            </div>
+
+            <div className="field-stack" style={{ marginTop: '12px' }}>
+              <div className="setup-note" style={{ margin: 0 }}>
+                <strong>1. Authorized Redirect URI (Google Cloud Console)</strong>
+                <p style={{ marginBottom: '8px' }}>Ensure this exact URL is added under <strong>Google Auth Platform → Clients → Authorized redirect URIs</strong>:</p>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <code>{`${window.location.origin}/api/google-oauth`}</code>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(`${window.location.origin}/api/google-oauth`);
+                      setCopiedRedirect(true);
+                      setTimeout(() => setCopiedRedirect(false), 2000);
+                    }}
+                  >
+                    {copiedRedirect ? <Check size={15} /> : <Link2 size={15} />}
+                    {copiedRedirect ? 'Copied' : 'Copy URI'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="setup-note" style={{ margin: 0 }}>
+                <strong>2. Current Connection Status</strong>
+                <p>
+                  OAuth Client: <strong>{health?.oauthClientReady ? 'Configured' : 'Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET'}</strong><br />
+                  Google Sheets: <strong>{health?.sheets ? 'Connected' : 'Not connected'}</strong><br />
+                  Google Drive: <strong>{health?.drive ? 'Connected' : 'Not connected'}</strong>
+                </p>
+                {health?.googleError && (
+                  <div className="inline-error" style={{ marginTop: '8px' }}>
+                    <AlertCircle size={16} />
+                    <span>{health.googleError}</span>
+                  </div>
+                )}
+              </div>
+
+              {health?.oauthClientReady ? (
+                <div className="action-row">
+                  <a className="primary-button" href="/api/google-oauth?action=start" style={{ textDecoration: 'none' }}>
+                    <ExternalLink size={16} /> Sign in with Google to get Refresh Token
+                  </a>
+                  <button type="button" className="secondary-button" onClick={refreshHealth}>
+                    <RotateCcw size={16} /> Recheck connection
+                  </button>
+                </div>
+              ) : (
+                <div className="info-callout warning">
+                  <AlertCircle size={16} />
+                  <span>Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in Vercel Environment Variables and redeploy before signing in with Google.</span>
+                </div>
+              )}
+
+              <div className="mini-help">
+                <div className="help-icon"><CircleHelp size={17} /></div>
+                <div>
+                  <strong>If you see “Error 401: invalid_client”</strong>
+                  <p>Check <code>GOOGLE_CLIENT_ID</code> in Vercel Environment Variables: re-copy it from Google Cloud Console without extra spaces or newlines, make sure it ends with <code>.apps.googleusercontent.com</code>, and redeploy Vercel.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : (
+        <>
 
         <div className="workspace-grid">
           <section className="panel source-panel">
@@ -319,6 +401,8 @@ export default function App() {
           <div className="save-row"><button className="quiet-button" onClick={resetForm}><RotateCcw size={15} /> Clear form</button><button className="primary-button save-button" disabled={!readyToSave} onClick={saveApplication}>{saving ? <LoaderCircle className="spin" size={17} /> : <Save size={17} />}{saving ? 'Saving to Google Sheets…' : 'Confirm and add to Applications'}{!health?.sheets && <span className="button-subtle">Sheets not connected</span>}</button></div>
           {!health?.sheets && <div className="info-callout warning"><AlertCircle size={16} /><span>To enable saving, configure <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REFRESH_TOKEN</code>, and <code>GOOGLE_SPREADSHEET_ID</code> in Vercel.{health?.googleError ? ` Error: ${health.googleError}` : ''}{health?.oauthClientReady && <> <a href="/api/google-oauth?action=start">Get refresh token</a></>}</span></div>}
         </section>}
+        </>
+        )}
 
         {notice && <div className={`toast ${notice.type}`} role="status"><span className="toast-icon">{notice.type === 'success' ? <CheckCircle2 size={18} /> : notice.type === 'error' ? <AlertCircle size={18} /> : <Cloud size={18} />}</span><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="Dismiss notification"><X size={16} /></button></div>}
         <footer className="page-footer"><span>PLACEMENT COPILOT · PERSONAL USE</span><span>Groq inference · Google Sheets tracker · Vercel Functions</span></footer>

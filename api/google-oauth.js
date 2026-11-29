@@ -1,10 +1,14 @@
 import crypto from 'node:crypto';
-import { json, requireAuth } from '../server/lib.js';
+import { json, readCookie, verifySession, COOKIE_NAME } from '../server/lib.js';
 
 const SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file'
 ].join(' ');
+
+function cleanEnv(name) {
+  return String(process.env[name] || '').trim().replace(/^["']|["']$/g, '').trim();
+}
 
 function getOrigin(req) {
   const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
@@ -62,6 +66,7 @@ function htmlPage(res, status, title, bodyHtml) {
     h1 { margin-top: 0; font-size: 20px; }
     pre, code { background: #0a0f1d; border: 1px solid #2a3659; border-radius: 8px; padding: 12px; display: block; overflow-x: auto; word-break: break-all; white-space: pre-wrap; color: #86efac; }
     p { line-height: 1.55; color: #b7c3db; }
+    a.btn { display: inline-block; background: #3b82f6; color: #fff; text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; margin-top: 8px; }
     a { color: #7dd3fc; }
   </style>
 </head>
@@ -71,13 +76,39 @@ function htmlPage(res, status, title, bodyHtml) {
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
-  if (!requireAuth(req, res)) return;
 
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const sessionSecret = process.env.APP_SESSION_SECRET;
-  if (!clientId || !clientSecret || !sessionSecret) {
-    return json(res, 503, { error: 'Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and APP_SESSION_SECRET in Vercel first.' });
+  const sessionSecret = cleanEnv('APP_SESSION_SECRET');
+  const token = readCookie(req, COOKIE_NAME);
+  if (!verifySession(token, sessionSecret)) {
+    return htmlPage(
+      res,
+      401,
+      'Sign in required',
+      '<p>Please sign in to Placement Copilot with your workspace password first, then click <strong>Connect Google</strong>.</p><p><a class="btn" href="/">Go to Placement Copilot Login</a></p>'
+    );
+  }
+
+  const clientId = cleanEnv('GOOGLE_CLIENT_ID');
+  const clientSecret = cleanEnv('GOOGLE_CLIENT_SECRET');
+  if (!clientId || !clientSecret) {
+    return htmlPage(
+      res,
+      503,
+      'Google OAuth not configured',
+      '<p>Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in Vercel Environment Variables and redeploy.</p><p><a href="/">Return to Placement Copilot</a></p>'
+    );
+  }
+
+  if (/\s/.test(clientId) || !clientId.endsWith('.apps.googleusercontent.com')) {
+    return htmlPage(
+      res,
+      400,
+      'Invalid GOOGLE_CLIENT_ID format',
+      `<p>Your <code>GOOGLE_CLIENT_ID</code> in Vercel does not look like a valid Google OAuth Web Client ID (it should end with <code>.apps.googleusercontent.com</code> and contain no spaces or newlines).</p>
+       <p>Current value prefix: <code>${escapeHtml(clientId.slice(0, 20))}…</code></p>
+       <p>Re-copy the exact Client ID from Google Cloud Console → Clients, update <code>GOOGLE_CLIENT_ID</code> in Vercel, and redeploy.</p>
+       <p><a href="/">Return to Placement Copilot</a></p>`
+    );
   }
 
   let redirectUri;
@@ -115,7 +146,7 @@ export default async function handler(req, res) {
       res,
       200,
       'Google OAuth Setup',
-      `<p>Add this exact Authorized Redirect URI to your Google Cloud OAuth 2.0 Web Client:</p><pre>${escapeHtml(redirectUri)}</pre><p><a href="/api/google-oauth?action=start">Continue to Google Sign-In</a></p>`
+      `<p>Add this exact Authorized Redirect URI to your Google Cloud OAuth 2.0 Web Client:</p><pre>${escapeHtml(redirectUri)}</pre><p><a class="btn" href="/api/google-oauth?action=start">Sign in with Google</a></p>`
     );
   }
 
@@ -138,7 +169,7 @@ export default async function handler(req, res) {
   const tokenData = await tokenRes.json().catch(() => ({}));
   if (!tokenRes.ok || !tokenData.refresh_token) {
     const msg = tokenData.error_description || tokenData.error || 'No refresh_token was returned. Ensure prompt=consent is used and revoke prior app access if needed.';
-    return htmlPage(res, 400, 'Could not obtain refresh token', `<p>${escapeHtml(msg)}</p><p><a href="/api/google-oauth?action=start">Try again</a></p>`);
+    return htmlPage(res, 400, 'Could not obtain refresh token', `<p>${escapeHtml(msg)}</p><p><a class="btn" href="/api/google-oauth?action=start">Try again</a></p>`);
   }
 
   return htmlPage(
@@ -148,6 +179,6 @@ export default async function handler(req, res) {
     `<p>Copy this refresh token into Vercel as <strong>GOOGLE_REFRESH_TOKEN</strong>, then redeploy:</p>
      <pre>${escapeHtml(tokenData.refresh_token)}</pre>
      <p>Also ensure <strong>GOOGLE_SPREADSHEET_ID</strong> is set in Vercel. Do not commit this token to git.</p>
-     <p><a href="/">Return to Placement Copilot</a></p>`
+     <p><a class="btn" href="/">Return to Placement Copilot</a></p>`
   );
 }
