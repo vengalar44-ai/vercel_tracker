@@ -11,7 +11,13 @@ const EXPECTED_HEADERS = [
 ];
 
 function envTrim(name) {
-  return String(process.env[name] || '').trim();
+  return String(process.env[name] || '').trim().replace(/^["']|["']$/g, '').trim();
+}
+
+function getSpreadsheetId() {
+  const raw = envTrim('GOOGLE_SPREADSHEET_ID');
+  const match = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return match ? match[1] : raw;
 }
 
 export function isGoogleOAuthConfigured() {
@@ -188,7 +194,7 @@ export async function checkGoogleConnectivity(signal) {
   }
   try {
     const accessToken = await getGoogleAccessToken(signal);
-    const spreadsheetId = envTrim('GOOGLE_SPREADSHEET_ID');
+    const spreadsheetId = getSpreadsheetId();
     await getApplicationsSheetMeta(spreadsheetId, accessToken, signal);
     await ensureSheetHeaders(spreadsheetId, accessToken, signal);
 
@@ -206,7 +212,7 @@ export async function checkGoogleConnectivity(signal) {
 }
 
 export async function saveJobViaGoogleApis(record, signal) {
-  const spreadsheetId = envTrim('GOOGLE_SPREADSHEET_ID');
+  const spreadsheetId = getSpreadsheetId();
   const accessToken = await getGoogleAccessToken(signal);
   const { sheetId } = await getApplicationsSheetMeta(spreadsheetId, accessToken, signal);
   await ensureSheetHeaders(spreadsheetId, accessToken, signal);

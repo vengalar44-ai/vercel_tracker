@@ -77,9 +77,15 @@ function htmlPage(res, status, title, bodyHtml) {
 </html>`);
 }
 
+function extractSpreadsheetId(raw) {
+  const text = String(raw || '').trim();
+  const match = text.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return match ? match[1] : text;
+}
+
 async function verifyAuthorizedGoogleUser(accessToken) {
   const allowedEmail = cleanEnv('ALLOWED_GOOGLE_EMAIL').toLowerCase();
-  const spreadsheetId = cleanEnv('GOOGLE_SPREADSHEET_ID');
+  const spreadsheetId = extractSpreadsheetId(cleanEnv('GOOGLE_SPREADSHEET_ID'));
 
   const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
     headers: { Authorization: `Bearer ${accessToken}` }
@@ -103,7 +109,13 @@ async function verifyAuthorizedGoogleUser(accessToken) {
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!sheetRes.ok) {
-    return { ok: false, email, reason: `This Google account (${email || 'unknown'}) does not have access to the configured placement tracker spreadsheet.` };
+    const errBody = await sheetRes.json().catch(() => ({}));
+    const detail = errBody?.error?.message || `HTTP ${sheetRes.status}`;
+    return {
+      ok: false,
+      email,
+      reason: `Google Sheets check failed for ${email || 'unknown'} (ID: ${spreadsheetId}): ${detail}`
+    };
   }
   return { ok: true, email };
 }
