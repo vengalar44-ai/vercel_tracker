@@ -222,16 +222,24 @@ function output_(payload) {
 function clean_(value, max) {
   let text = String(value === null || value === undefined ? '' : value)
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, max || 5000);
-  if (/^[=+@]/.test(text)) text = "'" + text;
+  if (/^[=+@\t\r]|^-(?=[0-9=+(])/.test(text)) text = "'" + text;
   return text;
 }
 function normalize_(value) { return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
 function normalizeUrl_(value) {
   let text = String(value || '').trim();
   if (!text) return '';
-  if (!/^https?:\/\//i.test(text)) text = 'https://' + text;
-  try { const url = new URL(text); if (!/^https?:$/.test(url.protocol)) return ''; url.hash = ''; return url.toString(); }
-  catch (_) { return ''; }
+  if (!/^https?:\/\//i.test(text)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return '';
+    text = 'https://' + text;
+  }
+  const match = text.match(/^(https?):\/\/([^/?#\s]+)([^#\s]*)(?:#.*)?$/i);
+  if (!match) return '';
+  const protocol = match[1].toLowerCase();
+  const host = match[2].toLowerCase();
+  const pathAndQuery = match[3] || '';
+  if (!host || host.indexOf('.') === -1 && host !== 'localhost') return '';
+  return protocol + '://' + host + (pathAndQuery || '/');
 }
 function parseDate_(value) {
   const text = String(value || '').trim();

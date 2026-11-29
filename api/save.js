@@ -1,4 +1,5 @@
 import { json, getBody, requireAuth, cleanString, normalizeUrl } from '../server/lib.js';
+import { isGoogleOAuthConfigured, saveJobViaGoogleApis } from '../server/google.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '4.5mb' } } };
 
@@ -83,8 +84,12 @@ async function callAppsScript(webAppUrl, payload, signal) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' });
   if (!requireAuth(req, res)) return;
-  if (!process.env.APPS_SCRIPT_WEBAPP_URL || !process.env.APPS_SCRIPT_SYNC_SECRET) {
-    return json(res, 503, { error: 'Google sync is not configured. Set APPS_SCRIPT_WEBAPP_URL and APPS_SCRIPT_SYNC_SECRET in Vercel.' });
+
+  const useGoogleOAuth = isGoogleOAuthConfigured();
+  const useAppsScript = Boolean(process.env.APPS_SCRIPT_WEBAPP_URL && process.env.APPS_SCRIPT_SYNC_SECRET);
+
+  if (!useGoogleOAuth && !useAppsScript) {
+    return json(res, 503, { error: 'Google sync is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, and GOOGLE_SPREADSHEET_ID in Vercel.' });
   }
   try {
     const body = getBody(req);
@@ -106,19 +111,27 @@ export default async function handler(req, res) {
     const timeout = setTimeout(() => controller.abort(), 38_000);
     let result;
     try {
-      result = await callAppsScript(
-        process.env.APPS_SCRIPT_WEBAPP_URL,
-        { secret: process.env.APPS_SCRIPT_SYNC_SECRET, action: 'saveJob', record },
-        controller.signal
-      );
+      if (useGoogleOAuth) {
+        result = await saveJobViaGoogleApis(record, controller.signal);
+      } else {
+        result = await callAppsScript(
+          process.env.APPS_SCRIPT_WEBAPP_URL,
+          { secret: process.env.APPS_SCRIPT_SYNC_SECRET, action: 'saveJob', record },
+          controller.signal
+        );
+      }
     } catch (error) {
       if (error.name === 'AbortError') {
-        return json(res, 504, { error: 'Google Apps Script took too long to respond. Check the Applications sheet before retrying, then inspect Apps Script → Executions.' });
+        return json(res, 504, { error: 'Google took too long to respond. Check the Applications sheet before retrying.' });
+      }
+      if (useGoogleOAuth) {
+        const status = error.status === 401 || error.status === 403 ? 502 : 400;
+        return json(res, status, { error: error.message || 'Could not save to Google Sheets.' });
       }
       return json(res, 502, { error: error.message || 'Could not read the Google Sheets bridge response.' });
     } finally { clearTimeout(timeout); }
 
-    if (!result || !result.success) return json(res, 400, { error: result?.error || 'The Google Sheets bridge could not save the record.' });
+    if (!result || !result.success) return json(res, 400, { error: result?.error || 'Could not save the record to Google Sheets.' });
     return json(res, 200, result);
   } catch (error) {
     return json(res, 400, { error: error.message || 'Could not save this application.' });

@@ -135,7 +135,6 @@ export default function App() {
         compressImage(file, 1800, 0.82, 2_400_000)
       ]);
       setVisionImage(vision); setDriveImage(drive);
-      setIncludeScreenshot(Boolean(health?.drive));
       setNotice({ type: 'success', text: 'Screenshot optimized. It is ready for AI extraction and, when Drive is connected, saving.' });
     } catch (error) {
       setVisionImage(''); setDriveImage('');
@@ -261,7 +260,7 @@ export default function App() {
           </div>
           {(!health?.sheets || !health?.groq) && <button className="text-link" onClick={() => setShowAdvanced(v => !v)}>Setup details <ChevronDown size={14} /></button>}
         </section>
-        {showAdvanced && <div className="setup-note"><strong>Vercel configuration required</strong><p>Set <code>GROQ_API_KEY</code>, <code>APPS_SCRIPT_WEBAPP_URL</code> and <code>APPS_SCRIPT_SYNC_SECRET</code> in Vercel. See the included deployment guide for the one-file Google Sheets bridge setup.</p></div>}
+        {showAdvanced && <div className="setup-note"><strong>Vercel configuration required</strong><p>Set <code>GROQ_API_KEY</code>, <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REFRESH_TOKEN</code>, and <code>GOOGLE_SPREADSHEET_ID</code> in Vercel.{health?.googleError ? ` (${health.googleError})` : ''}</p>{health?.oauthClientReady && !health?.sheets && <p><a href="/api/google-oauth?action=start">Connect Google Account to get your refresh token</a></p>}</div>}
 
         <div className="workspace-grid">
           <section className="panel source-panel">
@@ -318,7 +317,7 @@ export default function App() {
           </div>
           {previewUrl && <label className={`attach-option ${health?.drive ? '' : 'disabled'}`}><input type="checkbox" checked={includeScreenshot && Boolean(health?.drive)} disabled={!health?.drive} onChange={e => setIncludeScreenshot(e.target.checked)} /><span><strong>Attach optimized job-post screenshot to Google Drive</strong><small>{health?.drive ? 'A private Drive link will be added to the Source screenshot column.' : 'Google Drive is not connected. The record can still be saved without the screenshot.'}</small></span><CloudUpload size={18} /></label>}
           <div className="save-row"><button className="quiet-button" onClick={resetForm}><RotateCcw size={15} /> Clear form</button><button className="primary-button save-button" disabled={!readyToSave} onClick={saveApplication}>{saving ? <LoaderCircle className="spin" size={17} /> : <Save size={17} />}{saving ? 'Saving to Google Sheets…' : 'Confirm and add to Applications'}{!health?.sheets && <span className="button-subtle">Sheets not connected</span>}</button></div>
-          {!health?.sheets && <div className="info-callout warning"><AlertCircle size={16} /><span>To enable saving, configure <code>APPS_SCRIPT_WEBAPP_URL</code> and <code>APPS_SCRIPT_SYNC_SECRET</code> in Vercel, then deploy the one-file Apps Script bridge attached to your tracker.</span></div>}
+          {!health?.sheets && <div className="info-callout warning"><AlertCircle size={16} /><span>To enable saving, configure <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REFRESH_TOKEN</code>, and <code>GOOGLE_SPREADSHEET_ID</code> in Vercel.{health?.googleError ? ` Error: ${health.googleError}` : ''}{health?.oauthClientReady && <> <a href="/api/google-oauth?action=start">Get refresh token</a></>}</span></div>}
         </section>}
 
         {notice && <div className={`toast ${notice.type}`} role="status"><span className="toast-icon">{notice.type === 'success' ? <CheckCircle2 size={18} /> : notice.type === 'error' ? <AlertCircle size={18} /> : <Cloud size={18} />}</span><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="Dismiss notification"><X size={16} /></button></div>}

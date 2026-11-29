@@ -87,7 +87,7 @@ export default async function handler(req, res) {
             { role: 'user', content }
           ],
           response_format: { type: 'json_object' },
-          ...(image ? { reasoning_effort: 'none', reasoning_format: 'hidden', temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 1.5 } : { reasoning_effort: 'low' }),
+          ...(image ? { reasoning_effort: 'none', reasoning_format: 'hidden', temperature: 0.7, top_p: 0.8, presence_penalty: 1.5 } : { reasoning_effort: 'low' }),
           max_completion_tokens: 850,
           stream: false
         })
