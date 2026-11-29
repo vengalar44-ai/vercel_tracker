@@ -18,11 +18,12 @@ function StatusPill({ ok, label }) {
   return <span className={`status-pill ${ok ? 'is-ok' : 'is-muted'}`}><span className="status-dot" />{label}</span>;
 }
 
-function LoginScreen({ onLogin }) {
+function LoginScreen({ onLogin, googleLoginEnabled, passwordLoginEnabled }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordForm, setShowPasswordForm] = useState(!googleLoginEnabled);
   async function submit(event) {
     event.preventDefault();
     setBusy(true); setError('');
@@ -38,16 +39,35 @@ function LoginScreen({ onLogin }) {
         <div className="eyebrow">PRIVATE PLACEMENT WORKSPACE</div>
         <h1>Placement <span>Copilot</span></h1>
         <p className="login-copy">Sign in to capture job posts, extract eligibility details and update your application tracker.</p>
-        <form onSubmit={submit} className="login-form">
-          <label htmlFor="app-password">Workspace password</label>
-          <div className="password-field">
-            <LockKeyhole size={17} />
-            <input id="app-password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your workspace password" autoComplete="current-password" required />
-            <button type="button" className="icon-button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <X size={16} /> : <CircleHelp size={16} />}</button>
+        {googleLoginEnabled && (
+          <div className="login-form" style={{ marginBottom: showPasswordForm ? '16px' : '0' }}>
+            <a className="primary-button login-button" href="/api/google-oauth?action=start" style={{ textDecoration: 'none', justifyContent: 'center' }}>
+              <ExternalLink size={17} /> Sign in with Google
+            </a>
+            {passwordLoginEnabled && (
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => setShowPasswordForm(v => !v)}
+                style={{ justifyContent: 'center', marginTop: '6px' }}
+              >
+                {showPasswordForm ? 'Hide workspace password' : 'Sign in with workspace password instead'}
+              </button>
+            )}
           </div>
-          {error && <div className="inline-error"><AlertCircle size={16} />{error}</div>}
-          <button className="primary-button login-button" disabled={busy || !password.trim()}>{busy ? <LoaderCircle className="spin" size={17} /> : <ArrowRight size={17} />}{busy ? 'Signing in…' : 'Open workspace'}</button>
-        </form>
+        )}
+        {(!googleLoginEnabled || showPasswordForm) && (
+          <form onSubmit={submit} className="login-form">
+            <label htmlFor="app-password">Workspace password</label>
+            <div className="password-field">
+              <LockKeyhole size={17} />
+              <input id="app-password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your workspace password" autoComplete="current-password" required />
+              <button type="button" className="icon-button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <X size={16} /> : <CircleHelp size={16} />}</button>
+            </div>
+            {error && <div className="inline-error"><AlertCircle size={16} />{error}</div>}
+            <button className="primary-button login-button" disabled={busy || !password.trim()}>{busy ? <LoaderCircle className="spin" size={17} /> : <ArrowRight size={17} />}{busy ? 'Signing in…' : 'Open workspace'}</button>
+          </form>
+        )}
         <div className="login-foot"><ShieldCheck size={15} /> Protected by a server-side session. API keys are never sent to the browser.</div>
       </section>
     </main>
@@ -61,6 +81,7 @@ function Field({ label, icon: Icon, children, className = '' }) {
 export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+  const [authCapabilities, setAuthCapabilities] = useState({ googleLoginEnabled: false, passwordLoginEnabled: true });
   const [health, setHealth] = useState(null);
   const [sourceText, setSourceText] = useState('');
   const [jobUrl, setJobUrl] = useState('');
@@ -94,7 +115,12 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     api('/api/auth').then(result => {
-      if (mounted && result.authenticated) { setAuthenticated(true); }
+      if (!mounted) return;
+      setAuthCapabilities({
+        googleLoginEnabled: Boolean(result.googleLoginEnabled),
+        passwordLoginEnabled: result.passwordLoginEnabled !== false
+      });
+      if (result.authenticated) { setAuthenticated(true); }
     }).catch(() => {}).finally(() => { if (mounted) setCheckingAuth(false); });
     return () => { mounted = false; };
   }, []);
@@ -233,7 +259,7 @@ export default function App() {
   }
 
   if (checkingAuth) return <div className="boot-screen"><div className="boot-spinner" /><span>Opening your workspace…</span></div>;
-  if (!authenticated) return <LoginScreen onLogin={login} />;
+  if (!authenticated) return <LoginScreen onLogin={login} googleLoginEnabled={authCapabilities.googleLoginEnabled} passwordLoginEnabled={authCapabilities.passwordLoginEnabled} />;
 
   return (
     <div className="app-shell">

@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
-import { json, readCookie, verifySession, COOKIE_NAME } from '../server/lib.js';
+import { json, createSession, setSessionCookie } from '../server/lib.js';
 
 const SCOPES = [
+  'openid',
+  'email',
+  'profile',
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file'
 ].join(' ');
@@ -74,17 +77,47 @@ function htmlPage(res, status, title, bodyHtml) {
 </html>`);
 }
 
+async function verifyAuthorizedGoogleUser(accessToken) {
+  const allowedEmail = cleanEnv('ALLOWED_GOOGLE_EMAIL').toLowerCase();
+  const spreadsheetId = cleanEnv('GOOGLE_SPREADSHEET_ID');
+
+  const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  const userInfo = await userRes.json().catch(() => ({}));
+  const email = String(userInfo.email || '').trim().toLowerCase();
+
+  if (allowedEmail) {
+    if (!email || email !== allowedEmail || !userInfo.verified_email) {
+      return { ok: false, email, reason: `This Google account (${email || 'unknown'}) is not authorized for this private workspace.` };
+    }
+    return { ok: true, email };
+  }
+
+  if (!spreadsheetId) {
+    return { ok: false, email, reason: 'Set GOOGLE_SPREADSHEET_ID or ALLOWED_GOOGLE_EMAIL in Vercel Environment Variables to authorize Google Sign-In.' };
+  }
+
+  const sheetRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=properties.title`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!sheetRes.ok) {
+    return { ok: false, email, reason: `This Google account (${email || 'unknown'}) does not have access to the configured placement tracker spreadsheet.` };
+  }
+  return { ok: true, email };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
 
   const sessionSecret = cleanEnv('APP_SESSION_SECRET');
-  const token = readCookie(req, COOKIE_NAME);
-  if (!verifySession(token, sessionSecret)) {
+  if (!sessionSecret || sessionSecret.length < 32) {
     return htmlPage(
       res,
-      401,
-      'Sign in required',
-      '<p>Please sign in to Placement Copilot with your workspace password first, then click <strong>Connect Google</strong>.</p><p><a class="btn" href="/">Go to Placement Copilot Login</a></p>'
+      503,
+      'Session secret not configured',
+      '<p>Set <code>APP_SESSION_SECRET</code> (at least 32 characters) in Vercel Environment Variables and redeploy.</p><p><a href="/">Return to Placement Copilot</a></p>'
     );
   }
 
@@ -138,7 +171,7 @@ export default async function handler(req, res) {
   }
 
   if (oauthError) {
-    return htmlPage(res, 400, 'Google OAuth cancelled or failed', `<p>Google returned: <strong>${escapeHtml(oauthError)}</strong></p><p><a href="/">Return to Placement Copilot</a></p>`);
+    return htmlPage(res, 400, 'Google Sign-In cancelled or failed', `<p>Google returned: <strong>${escapeHtml(oauthError)}</strong></p><p><a class="btn" href="/">Return to Login</a></p>`);
   }
 
   if (!code) {
@@ -151,7 +184,7 @@ export default async function handler(req, res) {
   }
 
   if (!verifyState(state, sessionSecret)) {
-    return htmlPage(res, 400, 'Invalid OAuth state', '<p>The OAuth state token is missing or expired. Please start again from Placement Copilot.</p><p><a href="/">Return to Placement Copilot</a></p>');
+    return htmlPage(res, 400, 'Invalid OAuth state', '<p>The OAuth state token is missing or expired. Please try signing in again.</p><p><a class="btn" href="/">Return to Login</a></p>');
   }
 
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
@@ -167,18 +200,42 @@ export default async function handler(req, res) {
   });
 
   const tokenData = await tokenRes.json().catch(() => ({}));
-  if (!tokenRes.ok || !tokenData.refresh_token) {
-    const msg = tokenData.error_description || tokenData.error || 'No refresh_token was returned. Ensure prompt=consent is used and revoke prior app access if needed.';
-    return htmlPage(res, 400, 'Could not obtain refresh token', `<p>${escapeHtml(msg)}</p><p><a class="btn" href="/api/google-oauth?action=start">Try again</a></p>`);
+  if (!tokenRes.ok || !tokenData.access_token) {
+    const msg = tokenData.error_description || tokenData.error || 'Could not exchange authorization code for tokens.';
+    return htmlPage(res, 400, 'Google Sign-In failed', `<p>${escapeHtml(msg)}</p><p><a class="btn" href="/api/google-oauth?action=start">Try again</a></p>`);
+  }
+
+  const authCheck = await verifyAuthorizedGoogleUser(tokenData.access_token);
+  if (!authCheck.ok) {
+    return htmlPage(res, 403, 'Access denied', `<p>${escapeHtml(authCheck.reason)}</p><p><a class="btn" href="/">Return to Login</a></p>`);
+  }
+
+  setSessionCookie(res, createSession(sessionSecret));
+
+  const hasRefreshToken = Boolean(cleanEnv('GOOGLE_REFRESH_TOKEN'));
+  if (hasRefreshToken) {
+    res.status(302).setHeader('Location', '/');
+    return res.end();
+  }
+
+  if (!tokenData.refresh_token) {
+    return htmlPage(
+      res,
+      200,
+      'Signed in, but no refresh token returned',
+      `<p>You are signed in as <strong>${escapeHtml(authCheck.email || 'Google user')}</strong>, but Google did not return a new <code>refresh_token</code>.</p>
+       <p>To get one, revoke app access at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">Google Account Permissions</a> and sign in again.</p>
+       <p><a class="btn" href="/">Continue to Workspace</a></p>`
+    );
   }
 
   return htmlPage(
     res,
     200,
-    'Google OAuth Connected',
-    `<p>Copy this refresh token into Vercel as <strong>GOOGLE_REFRESH_TOKEN</strong>, then redeploy:</p>
+    'Google Account Connected',
+    `<p>Signed in as <strong>${escapeHtml(authCheck.email || 'Google user')}</strong>.</p>
+     <p>Copy this refresh token into Vercel Environment Variables as <strong>GOOGLE_REFRESH_TOKEN</strong>, then redeploy so Google Sheets and Drive saving stays connected:</p>
      <pre>${escapeHtml(tokenData.refresh_token)}</pre>
-     <p>Also ensure <strong>GOOGLE_SPREADSHEET_ID</strong> is set in Vercel. Do not commit this token to git.</p>
-     <p><a class="btn" href="/">Return to Placement Copilot</a></p>`
+     <p><a class="btn" href="/">Continue to Placement Copilot</a></p>`
   );
 }

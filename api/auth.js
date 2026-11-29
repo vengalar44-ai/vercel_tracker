@@ -22,7 +22,12 @@ function safeEqual(a, b) {
 export default async function handler(req, res) {
   if (req.method === 'GET') {
     const ok = verifySession(readCookie(req, COOKIE_NAME), process.env.APP_SESSION_SECRET);
-    return json(res, 200, { authenticated: ok });
+    const googleLoginEnabled = Boolean(
+      String(process.env.GOOGLE_CLIENT_ID || '').trim() &&
+      String(process.env.GOOGLE_CLIENT_SECRET || '').trim()
+    );
+    const passwordLoginEnabled = Boolean(process.env.APP_PASSWORD);
+    return json(res, 200, { authenticated: ok, googleLoginEnabled, passwordLoginEnabled });
   }
   if (req.method === 'DELETE') {
     clearSessionCookie(res);
