@@ -146,7 +146,7 @@ export default async function handler(req, res) {
 
   let redirectUri;
   try {
-    redirectUri = `${getOrigin(req)}/api/google-oauth`;
+    redirectUri = cleanEnv('GOOGLE_REDIRECT_URI') || `${getOrigin(req)}/api/google-oauth`;
   } catch (error) {
     return json(res, 400, { error: error.message });
   }
